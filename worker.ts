@@ -8,10 +8,11 @@ export default {
     if (canonical) return Response.redirect(canonical, 308);
     // Keep the independently maintained newsletter at its existing paths.
     // Never forward POS cookies, authorization, or request bodies upstream.
+    const legacyPortal = /^\/[a-zA-Z]{2}[0-9]{2}\/?$/.test(url.pathname);
     if (['www.philemon.com.tw', 'philemon.com.tw'].includes(url.hostname) &&
-        !/^\/pos(?:\/|$)/.test(url.pathname) && !/^\/[a-zA-Z]{2}[0-9]{2}\/?$/.test(url.pathname)) {
-      if (!['GET', 'HEAD'].includes(request.method)) return new Response('Method not allowed', { status: 405 });
-      for (const path of newsletterPaths(url.pathname)) {
+        !/^\/pos(?:\/|$)/.test(url.pathname)) {
+      if (!['GET', 'HEAD'].includes(request.method) && !legacyPortal) return new Response('Method not allowed', { status: 405 });
+      for (const path of ['GET', 'HEAD'].includes(request.method) ? newsletterPaths(url.pathname) : []) {
         const source = new URL('https://raw.githubusercontent.com/philemon86/philemon202603-news/master' + path);
         const result = await fetch(source, { cf: { cacheTtl: 300, cacheEverything: true } } as any);
         if (result.status === 404) continue;
@@ -20,7 +21,9 @@ export default {
           headers: { 'Content-Type': staticContentType(path), 'Cache-Control': 'public, max-age=300', 'X-Content-Type-Options': 'nosniff' },
         });
       }
-      return new Response('找不到頁面', { status: 404 });
+      // Existing public pages take precedence over legacy short POS tenant aliases.
+      // Only an absent public page may fall through to the legacy POS handler.
+      if (!legacyPortal) return new Response('找不到頁面', { status: 404 });
     }
     if (url.pathname === '/pos') {
       url.pathname = '/pos/';
